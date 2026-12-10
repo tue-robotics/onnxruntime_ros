@@ -56,10 +56,12 @@ if(NOT EXISTS "${${PROJECT_NAME}_ARCHIVE}")
     # Only report the HTTP status lines: the full log contains the request headers, including the token
     string(REGEX MATCHALL "HTTP/[0-9.]+ [0-9]+" _download_responses "${_download_log}")
     list(JOIN _download_responses ", " _download_responses)
-    message(STATUS "The ${_download_attempt} download of ${${PROJECT_NAME}_ARCHIVE_NAME} failed: ${_download_error} (responses: ${_download_responses})")
+    message(STATUS "The ${_download_attempt} download of ${${PROJECT_NAME}_ARCHIVE_NAME} failed: "
+      "${_download_error} (responses: ${_download_responses})")
   endforeach()
   if(NOT _download_code EQUAL 0)
-    message(FATAL_ERROR "Failed to download ${${PROJECT_NAME}_URL}: ${_download_error} (responses: ${_download_responses})")
+    message(FATAL_ERROR "Failed to download ${${PROJECT_NAME}_URL}: "
+      "${_download_error} (responses: ${_download_responses})")
   endif()
   file(RENAME "${${PROJECT_NAME}_ARCHIVE}.part" "${${PROJECT_NAME}_ARCHIVE}")
 endif()
