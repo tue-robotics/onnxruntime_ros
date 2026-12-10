@@ -89,24 +89,39 @@ endif()
 # externalproject_add would write its HTTP_HEADER to the generated download script in the build directory.
 set(ONNXRUNTIME_ARCHIVE "${CMAKE_CURRENT_BINARY_DIR}/${ONNXRUNTIME_FILENAME}")
 if(NOT EXISTS "${ONNXRUNTIME_ARCHIVE}")
-  # Authenticate the download when a GITHUB_TOKEN is available, to avoid rate limiting
+  # Authenticate the download when a GITHUB_TOKEN is available, to avoid rate limiting.
+  # Fall back to an anonymous download when the authenticated one fails, e.g. because the token is rejected.
   # The token only authenticates the download and doesn't affect the build result, so silence catkin_lint's ENV_VAR warning
   #catkin_lint: ignore env_var
-  set(_download_args)
+  set(_download_attempts anonymous)
   if(NOT "$ENV{GITHUB_TOKEN}" STREQUAL "")
-    list(APPEND _download_args HTTPHEADER "Authorization: Bearer $ENV{GITHUB_TOKEN}")
+    set(_download_attempts authenticated anonymous)
   endif()
   message(STATUS "Downloading ${ONNXRUNTIME_URL_BASE}/${ONNXRUNTIME_FILENAME}")
-  file(DOWNLOAD "${ONNXRUNTIME_URL_BASE}/${ONNXRUNTIME_FILENAME}" "${ONNXRUNTIME_ARCHIVE}.part"
-    ${_download_args}
-    STATUS _download_status
-  )
-  #catkin_lint: report env_var
-  list(GET _download_status 0 _download_code)
-  if(NOT _download_code EQUAL 0)
+  foreach(_download_attempt IN LISTS _download_attempts)
+    set(_download_args)
+    if(_download_attempt STREQUAL "authenticated")
+      list(APPEND _download_args HTTPHEADER "Authorization: Bearer $ENV{GITHUB_TOKEN}")
+    endif()
+    file(DOWNLOAD "${ONNXRUNTIME_URL_BASE}/${ONNXRUNTIME_FILENAME}" "${ONNXRUNTIME_ARCHIVE}.part"
+      ${_download_args}
+      STATUS _download_status
+      LOG _download_log
+    )
+    list(GET _download_status 0 _download_code)
+    if(_download_code EQUAL 0)
+      break()
+    endif()
     file(REMOVE "${ONNXRUNTIME_ARCHIVE}.part")
     list(GET _download_status 1 _download_error)
-    message(FATAL_ERROR "Failed to download ${ONNXRUNTIME_FILENAME}: ${_download_error}")
+    # Only report the HTTP status lines: the full log contains the request headers, including the token
+    string(REGEX MATCHALL "HTTP/[0-9.]+ [0-9]+" _download_responses "${_download_log}")
+    list(JOIN _download_responses ", " _download_responses)
+    message(STATUS "The ${_download_attempt} download of ${ONNXRUNTIME_FILENAME} failed: ${_download_error} (responses: ${_download_responses})")
+  endforeach()
+  #catkin_lint: report env_var
+  if(NOT _download_code EQUAL 0)
+    message(FATAL_ERROR "Failed to download ${ONNXRUNTIME_URL_BASE}/${ONNXRUNTIME_FILENAME}: ${_download_error} (responses: ${_download_responses})")
   endif()
   file(RENAME "${ONNXRUNTIME_ARCHIVE}.part" "${ONNXRUNTIME_ARCHIVE}")
 endif()
