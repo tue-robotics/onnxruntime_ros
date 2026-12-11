@@ -30,21 +30,38 @@ set(${PROJECT_NAME}_URL "${${PROJECT_NAME}_URL_BASE}/${${PROJECT_NAME}_ARCHIVE_N
 # externalproject_add would write its HTTP_HEADER to the generated download script in the build directory.
 set(${PROJECT_NAME}_ARCHIVE "${CMAKE_CURRENT_BINARY_DIR}/${${PROJECT_NAME}_ARCHIVE_NAME}")
 if(NOT EXISTS "${${PROJECT_NAME}_ARCHIVE}")
-  # Authenticate the download when a GITHUB_TOKEN is available, to avoid rate limiting
-  set(_download_args)
+  # Authenticate the download when a GITHUB_TOKEN is available, to avoid rate limiting.
+  # Fall back to an anonymous download when the authenticated one fails, e.g. because the token is rejected.
+  set(_download_attempts anonymous)
   if(NOT "$ENV{GITHUB_TOKEN}" STREQUAL "")
-    list(APPEND _download_args HTTPHEADER "Authorization: Bearer $ENV{GITHUB_TOKEN}")
+    set(_download_attempts authenticated anonymous)
   endif()
   message(STATUS "Downloading ${${PROJECT_NAME}_URL}")
-  file(DOWNLOAD "${${PROJECT_NAME}_URL}" "${${PROJECT_NAME}_ARCHIVE}.part"
-    ${_download_args}
-    STATUS _download_status
-  )
-  list(GET _download_status 0 _download_code)
-  if(NOT _download_code EQUAL 0)
+  foreach(_download_attempt IN LISTS _download_attempts)
+    set(_download_args)
+    if(_download_attempt STREQUAL "authenticated")
+      list(APPEND _download_args HTTPHEADER "Authorization: Bearer $ENV{GITHUB_TOKEN}")
+    endif()
+    file(DOWNLOAD "${${PROJECT_NAME}_URL}" "${${PROJECT_NAME}_ARCHIVE}.part"
+      ${_download_args}
+      STATUS _download_status
+      LOG _download_log
+    )
+    list(GET _download_status 0 _download_code)
+    if(_download_code EQUAL 0)
+      break()
+    endif()
     file(REMOVE "${${PROJECT_NAME}_ARCHIVE}.part")
     list(GET _download_status 1 _download_error)
-    message(FATAL_ERROR "Failed to download ${${PROJECT_NAME}_ARCHIVE_NAME}: ${_download_error}")
+    # Only report the HTTP status lines: the full log contains the request headers, including the token
+    string(REGEX MATCHALL "HTTP/[0-9.]+ [0-9]+" _download_responses "${_download_log}")
+    list(JOIN _download_responses ", " _download_responses)
+    message(STATUS "The ${_download_attempt} download of ${${PROJECT_NAME}_ARCHIVE_NAME} failed: "
+      "${_download_error} (responses: ${_download_responses})")
+  endforeach()
+  if(NOT _download_code EQUAL 0)
+    message(FATAL_ERROR "Failed to download ${${PROJECT_NAME}_URL}: "
+      "${_download_error} (responses: ${_download_responses})")
   endif()
   file(RENAME "${${PROJECT_NAME}_ARCHIVE}.part" "${${PROJECT_NAME}_ARCHIVE}")
 endif()
